@@ -6,52 +6,99 @@ import pandas as pd
 # --------------------------------------------------
 
 def estimate_time_to_target_empirical(df, target_mult=2, lookback=250):
+
     df = df.copy().tail(lookback)
 
-# 🔒 FORCE UNIQUE COLUMN NAMES (KEEP FIRST OCCURRENCE)
+    # Remove duplicate columns
     df = df.loc[:, ~df.columns.duplicated(keep="first")]
 
+    # Ensure OHLC columns are Series
+    def get_series(column):
+        values = df[column]
+
+        if isinstance(values, pd.DataFrame):
+            values = values.iloc[:, 0]
+
+        return pd.to_numeric(values, errors="coerce")
+
+    close = get_series("Close")
+    high = get_series("High")
+    low = get_series("Low")
+
+    df = pd.DataFrame({
+        "Close": close,
+        "High": high,
+        "Low": low
+    }).dropna()
+
+    if len(df) < 220:
+        return None
+
     # Indicators
-    df["EMA50"] = df["Close"].ewm(span=50, adjust=False).mean()
-    df["EMA200"] = df["Close"].ewm(span=200, adjust=False).mean()
+    df["EMA50"] = df["Close"].ewm(
+        span=50, adjust=False
+    ).mean()
+
+    df["EMA200"] = df["Close"].ewm(
+        span=200, adjust=False
+    ).mean()
 
     delta = df["Close"].diff()
+
     gain = delta.where(delta > 0, 0.0)
     loss = -delta.where(delta < 0, 0.0)
-    rs = gain.rolling(14).mean() / loss.rolling(14).mean()
+
+    rs = (
+        gain.rolling(14).mean()
+        / loss.rolling(14).mean()
+    )
+
     df["RSI"] = 100 - (100 / (1 + rs))
 
     tr1 = df["High"] - df["Low"]
     tr2 = (df["High"] - df["Close"].shift()).abs()
     tr3 = (df["Low"] - df["Close"].shift()).abs()
-    tr = pd.concat([tr1, tr2, tr3], axis=1).max(axis=1)
+
+    tr = pd.concat(
+        [tr1, tr2, tr3], axis=1
+    ).max(axis=1)
+
     df["ATR"] = tr.rolling(14).mean()
 
     times = []
 
+    # Historical observations
     for i in range(len(df) - 30):
 
-      close  = float(df["Close"].iloc[i])
-      ema50  = float(df["EMA50"].iloc[i])
-      ema200 = float(df["EMA200"].iloc[i])
-      rsi    = float(df["RSI"].iloc[i])
-      atr    = float(df["ATR"].iloc[i])
+        close_value = float(df["Close"].iloc[i])
+        ema50 = float(df["EMA50"].iloc[i])
+        ema200 = float(df["EMA200"].iloc[i])
+        rsi_value = float(df["RSI"].iloc[i])
+        atr = float(df["ATR"].iloc[i])
 
-    if (
-        close > ema50
-        and ema50 > ema200
-        and rsi > 55
-        and not np.isnan(atr)
-    ):
-        entry = close
-        target = entry + target_mult * atr
+        if not np.isfinite(atr) or atr <= 0:
+            continue
 
-        future = df.iloc[i + 1 : i + 31]
-        hit = future[future["High"] >= target]
+        if (
+            close_value > ema50
+            and ema50 > ema200
+            and rsi_value > 55
+        ):
 
-        if not hit.empty:
-            days = (hit.index[0] - future.index[0]).days + 1
-            times.append(days)
+            entry = close_value
+            target = entry + target_mult * atr
+
+            future = df.iloc[i + 1:i + 31]
+
+            hit = future[future["High"] >= target]
+
+            if not hit.empty:
+                days = (
+                    hit.index[0] - df.index[i]
+                ).days
+
+                times.append(max(1, days))
+
     if not times:
         return None
 
