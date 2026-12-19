@@ -10,7 +10,7 @@ from time_to_target import (
 
 st.set_page_config(page_title="Personal Stock Scanner", layout="wide")
 
-st.title("📊 Personal NSE Stock Scanner (Offline)")
+st.title("📊 NSE Stock Screening and Decision-Support System")
 
 st.info(
     "This tool is for personal analysis only. "
