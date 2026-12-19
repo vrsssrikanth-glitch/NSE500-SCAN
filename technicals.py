@@ -12,31 +12,69 @@ def rsi(series, period=14):
     rsi = 100 - (100 / (1 + rs))
     return rsi.iloc[-1]
 def technical_summary(df):
-    close = df["Close"]
-    high = df["High"]
-    low = df["Low"]
 
-    # --- ATR ---
+    if df is None or df.empty:
+        raise ValueError("No stock price data available.")
+
+    # Extract OHLC columns safely, including yfinance MultiIndex
+    def get_series(column):
+        values = df[column]
+
+        if isinstance(values, pd.DataFrame):
+            values = values.iloc[:, 0]
+
+        return pd.to_numeric(values, errors="coerce")
+
+    close = get_series("Close")
+    high = get_series("High")
+    low = get_series("Low")
+
+    # Align and remove invalid OHLC observations
+    data = pd.concat(
+        [close.rename("Close"),
+         high.rename("High"),
+         low.rename("Low")],
+        axis=1
+    ).dropna()
+
+    if len(data) < 200:
+        raise ValueError("Insufficient historical data for EMA200.")
+
+    close = data["Close"]
+    high = data["High"]
+    low = data["Low"]
+
+    # ATR
     tr1 = high - low
     tr2 = (high - close.shift()).abs()
     tr3 = (low - close.shift()).abs()
-    tr = pd.concat([tr1, tr2, tr3], axis=1).max(axis=1)
+
+    tr = pd.concat(
+        [tr1, tr2, tr3], axis=1
+    ).max(axis=1)
+
     atr = float(tr.rolling(14).mean().iloc[-1])
 
-    # --- EMA (FORCED SCALARS) ---
-    ema50 = float(close.ewm(span=50, adjust=False).mean().iloc[-1])
-    ema200 = float(close.ewm(span=200, adjust=False).mean().iloc[-1])
+    # EMA
+    ema50 = float(
+        close.ewm(span=50, adjust=False).mean().iloc[-1]
+    )
+
+    ema200 = float(
+        close.ewm(span=200, adjust=False).mean().iloc[-1]
+    )
 
     trend = "Bullish" if ema50 > ema200 else "Bearish"
 
     return {
-        "LTP": float(round(close.iloc[-1], 2)),
-        "RSI(14)": float(round(rsi(close), 2)),
-        "EMA50": float(round(ema50, 2)),
-        "EMA200": float(round(ema200, 2)),
-        "ATR": float(round(atr, 2)),
+        "LTP": round(float(close.iloc[-1]), 2),
+        "RSI(14)": round(float(rsi(close)), 2),
+        "EMA50": round(ema50, 2),
+        "EMA200": round(ema200, 2),
+        "ATR": round(atr, 2),
         "Trend": trend
     }
+
 def entry_target_exit(tech):
     """
     Calculates Entry, Target, Stoploss and
